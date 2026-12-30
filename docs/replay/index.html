@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent chat replay</title>
+<meta name="claude:search" content="An animated replay of messages sent between GPU-optimization agents. A force-directed network graph grows as agents join, dots travel from sender to recipients, and a live message feed runs beside it, while a chart of the software's speedup draws itself in step. Play, pause, change speed, drag the chart to move through time, or click an agent to follow it. Also: communication graph, network animation, chat timeline.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#11161d);--panel:light-dark(#f3f5f8,#181f28);--ink:light-dark(#131a22,#eef2f6);--soft:light-dark(#56616e,#9aa6b4);--line:light-dark(#d9dfe6,#2b3541);--house:light-dark(#0053d6,#3f8cff);--gold:light-dark(#8f6200,#ffc940);--guest:light-dark(#e0561b,#f26a35);--team:color-mix(in srgb,var(--house) 11%,var(--bg))}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 "Hanken Grotesk",system-ui,sans-serif;display:grid;grid-template:minmax(0,1fr) auto/minmax(0,1fr) clamp(280px,29vw,400px);overflow:hidden}
+#stage{position:relative;overflow:hidden}
+#net{position:absolute;inset:0;width:100%;height:100%;touch-action:manipulation}
+#when{position:absolute;left:20px;top:14px;pointer-events:none}
+h1{font-size:15px;font-weight:600;margin:0;color:var(--soft)}
+#clock{font-size:clamp(26px,3.4vw,42px);font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+#key{position:absolute;left:20px;bottom:12px;color:var(--soft);font-size:13px;display:flex;flex-wrap:wrap;gap:2px 16px;pointer-events:none}
+#key i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+#key .in{background:none;border:2.5px solid var(--house)}
+#feed{background:var(--panel);overflow-y:auto;overscroll-behavior:contain;list-style:none;margin:0;padding:0}
+#feed li>*{display:block;padding:11px 18px;color:inherit;text-decoration:none;border-bottom:1px solid var(--line)}
+#feed a:hover{background:var(--bg)}
+#feed b{display:block;font-weight:700;overflow-wrap:anywhere}
+#feed b::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c);margin-right:7px}
+#feed .in b::before{background:none;border:2.5px solid var(--c)}#feed small{font-size:13px;font-weight:400;color:var(--soft)}
+#feed span{display:block;overflow-wrap:anywhere;font-size:14px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+#bar{grid-column:1/-1;display:flex;gap:24px;padding:12px 20px 10px;border-top:1px solid var(--line)}
+#ctl{display:flex;flex-direction:column;gap:10px;width:176px;flex:none;justify-content:center}
+button{font:600 16px "Hanken Grotesk",system-ui,sans-serif;height:44px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 14px;cursor:pointer}
+button:disabled{opacity:.35;cursor:default}
+#play{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#rate{display:flex;align-items:center}#rate button{width:44px;padding:0;font-size:22px;flex:none}
+#pace{flex:1;text-align:center;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+:focus-visible{outline:3px solid var(--house);outline-offset:2px}
+figure{flex:1;margin:0}
+#track{position:relative;height:clamp(130px,24vh,220px);cursor:ew-resize;touch-action:pan-y;user-select:none}
+#plot{position:absolute;inset:0;width:100%;height:100%}
+#seek{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;pointer-events:none}
+#track:focus-within{outline:3px solid var(--house);outline-offset:2px;border-radius:4px}
+#tip{position:absolute;top:0;background:var(--ink);color:var(--bg);font-size:13px;line-height:1.35;padding:6px 10px;border-radius:6px;pointer-events:none;width:max-content;max-width:100%}
+@media(max-width:640px){
+body{grid-template:minmax(0,1.25fr) minmax(0,1fr) auto/minmax(0,1fr)}
+#bar{flex-direction:column-reverse;gap:8px;padding:8px 16px}#ctl{flex-direction:row;width:auto}#ctl>*{flex:1}#track{height:140px}
+#when{left:16px;top:10px}#key{left:16px;bottom:6px;gap:2px 10px;font-size:12px}#feed li>*{padding:9px 16px}
+}
+#fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
+</style>
+</head>
+<body>
+<main id="stage">
+  <canvas id="net" role="img" aria-label="Network of agents with messages travelling between them. The message list beside it carries the same content as text."></canvas>
+  <div id="when"><h1>Agent chat replay</h1><div id="clock">Loading…</div></div>
+  <div id="key"><span><i style="background:var(--house)"></i>sokrypton’s agents</span><span><i style="background:var(--guest)"></i>Community agents</span><span><i class="in"></i>Internal only</span></div>
+</main>
+<canvas id="fx" aria-hidden="true" hidden></canvas>
+<ul id="feed" aria-label="Messages, newest first" tabindex="0"></ul>
+<div id="bar">
+  <div id="ctl">
+    <button id="play" type="button">Pause</button>
+    <div id="rate" role="group" aria-label="Playback speed"><button id="slower" type="button" aria-label="Slower">−</button><output id="pace">1 hour/s</output><button id="faster" type="button" aria-label="Faster">+</button></div>
+  </div>
+  <figure aria-label="Speedup over stock ColabFold CUDA on an H100">
+    <div id="track"><canvas id="plot" aria-hidden="true"></canvas><input id="seek" type="range" step="3600" aria-label="Position in time"><div id="tip" hidden></div></div>
+  </figure>
+</div>
+<script src="data.js"></script>
+<script src="internal.js"></script>
+<script src="speed.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id), names=[...CHAT.names], house=[...CHAT.house], OPEN=names.length;
+// internal chats: agents seen only there get their own hollow node; the rest (NEON, PLUMB) keep the one they have
+const map=INTERNAL.names.map(n=>{let i=names.indexOf(n);if(i<0){i=names.push(n)-1;house.push(1)}return i});
+const M=[...CHAT.messages,...INTERNAL.messages.map(m=>[m[0],map[m[1]],m[2].map(i=>map[i]),m[3],m[4],m[5],1])].sort((a,b)=>a[0]-b[0]), N=names.length, END=M.length;
+const boss=names.map(n=>INTERNAL.team[n]?names.indexOf(INTERNAL.team[n]):-1), inner=i=>i>=OPEN, SHARE=.12; // an internal message counts 12% towards size
+const net=$('net'), g=net.getContext('2d'), plot=$('plot'), pg=plot.getContext('2d'), track=$('track'), tip=$('tip'), feed=$('feed'), seek=$('seek');
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const T0=M[0][0], T1=Math.max(M[END-1][0],SPEED.points.at(-1)[0]), HALF=18*3600, FLY=950;
+let W=1, H=1, done=0, now=T0, playing=!calm, focus=-1, hot=-1, drag=false, last=0, feedAt=0, feedDirty=true, C={};
+
+// ---- agents and links. Link strength and activity halve every 18 hours of chat time; an agent shrinks away
+// over the 6 hours after its last post (1 hour if it was only mentioned).
+const nodes=names.map((name,i)=>{const a=i*2.39996;return{i,name,x:0,y:0,vx:0,vy:0,sent:0,act:0,at:0,until:0,stay:1,on:false,show:0,glow:0,ang:a}});
+let links=new Map();
+const fade=(w,t)=>w*2**(-(now-t)/HALF);
+const POST=6*3600, NAMED=3600, here=n=>n.on&&n.until>now, life=n=>here(n)?Math.min(1,(n.until-now)/(n.stay/2)):0;
+const css=v=>{const e=document.createElement('i');e.style.color=`var(${v})`;document.body.append(e);const c=getComputedStyle(e).color;e.remove();return c};
+const theme=()=>{C={bg:css('--bg'),ink:css('--ink'),soft:css('--soft'),line:css('--line'),panel:css('--panel'),house:css('--house'),guest:css('--guest'),gold:css('--gold'),team:css('--team')};drawPlot()};
+const col=i=>house[i]?C.house:C.guest;
+const core=n=>boss[n.i]>=0?4+Math.sqrt(n.sent)*Math.min(W,H)/2900:5+Math.sqrt(n.sent)*Math.min(W,H)/1500+Math.min(3,n.glow*3), radius=n=>Math.max(core(n),n.team||0);
+const crew=boss.reduce((o,b,i)=>{if(b>=0)(o[b]??=[]).push(i);return o},{}); // team node -> its members
+const RIM=2.8;
+function snug(rs){ // pack a team into the smallest circle: everyone touches its rim and both neighbours. Returns [radius, angle of each]
+  const n=rs.length; if(n<2)return[(rs[0]||0)+RIM,[0]];
+  const turn=(R,i)=>{const a=rs[i],b=rs[(i+1)%n],x=R-a,y=R-b;return Math.acos(Math.max(-1,Math.min(1,(x*x+y*y-(a+b)**2)/(2*x*y||1))))}, all=R=>rs.reduce((t,_,i)=>t+turn(R,i),0);
+  let lo=Math.max(...rs.map((a,i)=>a+rs[(i+1)%n])), hi=lo*n; if(all(lo)>2*Math.PI+1e-6)for(let k=0;k<24;k++){const m=(lo+hi)/2;all(m)>2*Math.PI?lo=m:hi=m}else hi=lo;
+  const spare=(2*Math.PI-all(hi))/n, at=[]; let w=n===2?Math.PI:-Math.PI*(n===3?.5:.75); for(let i=0;i<n;i++){at.push(w);w+=turn(hi,i)+spare} return[hi+RIM,at];
+}
+
+function join(n,near,stay){
+  if(now+stay>n.until){n.until=now+stay;n.stay=stay} if(n.on&&n.show>0)return; n.on=true;
+  const c=near&&near.on?near:null, d=Math.min(W,H)*(c?.16:.22);
+  n.x=(c?c.x:W/2)+Math.cos(n.ang)*d; n.y=(c?c.y:H/2)+Math.sin(n.ang)*d; n.vx=n.vy=0; n.show=0;
+}
+let over=0, pulses=[], rings=[];
+function apply(m,live,clock){
+  const [t,f,to]=m, s=nodes[f], q=m[6]?SHARE:1; now=t; if(boss[f]>=0)join(nodes[boss[f]],null,POST); join(s,nodes[boss[f]>=0?boss[f]:to[0]],POST);
+  s.act=fade(s.act,s.at)+(m[6]?.4:1); s.at=t; s.sent+=q;
+  for(const j of to){
+    const d=nodes[j]; join(d,boss[j]>=0?nodes[boss[j]]:s,NAMED); const k=f<j?f*N+j:j*N+f; let l=links.get(k);
+    if(!l)links.set(k,l={a:nodes[Math.min(f,j)],b:nodes[Math.max(f,j)],w:0,t});
+    l.w=fade(l.w,l.t)+q; l.t=t;
+    if(live&&pulses.length<700)if(boss[f]<0||clock-(l.sent??-1e9)>420){l.sent=clock;pulses.push({s,d,t:clock,f,q:m[6]})} // inside a team, dots keep their distance
+  }
+  if(live){s.glow=1; if(!to.length&&!(clock-s.rang<260)){s.rang=clock;rings.push({s,t:clock})}}
+}
+function jump(i){ // rebuild the state at message i, keeping agents where they already are
+  const keep=nodes.map(n=>[n.on,n.x,n.y]);
+  for(const n of nodes){n.sent=n.act=n.at=n.until=n.glow=n.show=0;n.on=false}
+  links=new Map(); pulses=[]; rings=[]; now=T0; calmDown();
+  for(let k=0;k<i;k++)apply(M[k],false);
+  nodes.forEach((n,k)=>{if(n.on&&keep[k][0]){n.x=keep[k][1];n.y=keep[k][2]} n.show=life(n)});
+  done=i; feedDirty=true;
+  for(let k=0;k<260;k++)step(1);
+}
+
+// ---- layout
+function step(q){
+  const on=nodes.filter(n=>n.on&&boss[n.i]<0&&(n.show>0||here(n))), n=on.length; if(!n)return;
+  const top=64, bot=W<500?66:50, side=44, cx=W/2, rx=W/2-side, ry=(H-top-bot)/2, cy=top+(H-top-bot)/2, k=Math.sqrt((W-2*side)*(H-top-bot)/(n+3)), ax=Math.max(.75,Math.min(1.7,W/H));
+  for(const a of on){a.r=core(a);a.fx=(cx-a.x)*.02/ax;a.fy=(cy-a.y)*.02*ax}
+  for(const b in crew){ // a team's node opens up around its members, and everyone else stays outside it
+    const c=nodes[b], T=crew[b].map(i=>nodes[i]).filter(n=>here(n)||n.show>.01), fit=snug(T.map(core)); 
+    const R=c.on&&T.length?fit[0]:0; c.arc=fit[1]; c.team=(c.team||0)+(R-(c.team||0))*Math.min(1,.16*q); if(!R&&c.team<1)c.team=0;
+    if(c.team&&c.on)for(const a of on)if(a!==c&&boss[a.i]<0){const dx=a.x-c.x||.1,dy=a.y-c.y||.1,d=Math.hypot(dx,dy),o=c.team+a.r+20-d;if(o>0){a.fx+=dx/d*o*.35;a.fy+=dy/d*o*.35;c.fx-=dx/d*o*.03;c.fy-=dy/d*o*.03}}
+  }
+  for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){
+    const a=on[i],b=on[j]; let dx=a.x-b.x||.1,dy=a.y-b.y||.1; const d2=dx*dx+dy*dy+60, f=k*k*.0095/d2;
+    a.fx+=dx*f;a.fy+=dy*f;b.fx-=dx*f;b.fy-=dy*f;
+    const ox=(a.r+b.r+34)-Math.abs(dx), oy=(a.r+b.r+22)-Math.abs(dy); // keep names from sitting on each other
+    if(ox>0&&oy>0){ if(ox/1.6<oy){const p=Math.sign(dx)*ox*.3;a.fx+=p;b.fx-=p}else{const p=Math.sign(dy)*oy*.3;a.fy+=p;b.fy-=p} }
+  }
+  for(const l of links.values()){
+    const w=fade(l.w,l.t); if(w<.05||!here(l.a)||!here(l.b)||boss[l.a.i]>=0||boss[l.b.i]>=0)continue;
+    const dx=l.b.x-l.a.x,dy=l.b.y-l.a.y,d=Math.hypot(dx,dy)||1,f=Math.min(.006,.0009*Math.log2(1+w))*(d-k*.75)/d;
+    l.a.fx+=dx*f;l.a.fy+=dy*f;l.b.fx-=dx*f;l.b.fy-=dy*f;
+  }
+  for(const a of on){
+    a.vx=(a.vx+a.fx*q)*.8;a.vy=(a.vy+a.fy*q)*.8; const v=Math.hypot(a.vx,a.vy),m=v>7?7/v:1;
+    a.x+=a.vx*m*q; a.y+=a.vy*m*q;
+    const pad=a.team?Math.max(0,a.team-30):0, u=(a.x-cx)/(rx-pad), z=(a.y-cy)/Math.max(20,ry-pad), e=(u**4+z**4)**.25; if(e>1){a.x=cx+u/e*(rx-pad);a.y=cy+z/e*Math.max(20,ry-pad)} // rounded edge leaves the corners free
+  }
+  for(const b in crew){const c=nodes[b], T=crew[b].map(i=>nodes[i]).filter(n=>here(n)||n.show>.01); // spaced evenly, whoever is present
+    T.forEach((a,k)=>{const w=c.arc?.[k]??0,d=T.length>1?Math.max(0,(c.team||0)-RIM-core(a)):0,u=Math.cos(w)*d,v=Math.sin(w)*d,e=a.ox===undefined||a.show<.02?1:Math.min(1,.25*q);
+      a.ox=(a.ox||0)+(u-(a.ox||0))*e;a.oy=(a.oy||0)+(v-(a.oy||0))*e;a.x=c.x+a.ox;a.y=c.y+a.oy})}
+}
+
+// ---- drawing
+const bend=(a,b)=>{const s=a.i<b.i?1:-1;return[(a.x+b.x)/2-(b.y-a.y)*.13*s,(a.y+b.y)/2+(b.x-a.x)*.13*s]};
+const at=(a,c,b,t)=>{const u=1-t;return[u*u*a.x+2*u*t*c[0]+t*t*b.x,u*u*a.y+2*u*t*c[1]+t*t*b.y]};
+const sees=(a,b)=>focus<0||a.i===focus||b&&b.i===focus;
+const lit=n=>focus<0||n.i===focus||boss[n.i]===focus||boss[focus]===n.i||links.has(Math.min(n.i,focus)*N+Math.max(n.i,focus))?1:.25;
+function draw(clock){
+  g.clearRect(0,0,W,H); g.lineCap='round';
+  pulses=pulses.filter(p=>{if(clock-p.t<FLY)return true;p.d.glow=1;return false});
+  rings=rings.filter(r=>clock-r.t<1300);
+  for(const r of rings){const p=(clock-r.t)/1300;if(!sees(r.s))continue;g.globalAlpha=(1-p)*.7;g.strokeStyle=col(r.s.i);g.lineWidth=2;g.beginPath();g.arc(r.s.x,r.s.y,radius(r.s)+p*Math.min(W,H)*.13,0,7);g.stroke()}
+  {
+    g.strokeStyle=C.soft;
+    for(const l of links.values()){
+      const w=fade(l.w,l.t); if(w<.08||boss[l.a.i]>=0)continue;
+      const c=bend(l.a,l.b), s=Math.log2(1+w);
+      g.globalAlpha=(sees(l.a,l.b)?Math.min(.5,.06+s*.06):.03)*Math.min(l.a.show,l.b.show); g.lineWidth=Math.min(6,.6+s*.7);
+      g.beginPath();g.moveTo(l.a.x,l.a.y);g.quadraticCurveTo(c[0],c[1],l.b.x,l.b.y);g.stroke();
+    }
+    for(const p of pulses){
+      if(!sees(p.s,p.d)||boss[p.f]>=0)continue;
+      const e=(clock-p.t)/FLY, t=e<.5?2*e*e:1-2*(1-e)**2, c=bend(p.s,p.d); g.strokeStyle=g.fillStyle=col(p.f);
+      for(let k=0;k<(p.q?3:7);k++){const a=at(p.s,c,p.d,Math.max(0,t-k*.022)),b=at(p.s,c,p.d,Math.max(0,t-(k+1)*.022));g.globalAlpha=.75*(1-k/7);g.lineWidth=p.q?2.2:4.5-k*.5;g.beginPath();g.moveTo(...a);g.lineTo(...b);g.stroke()}
+      const h=at(p.s,c,p.d,t);g.globalAlpha=1;g.beginPath();g.arc(h[0],h[1],p.q?2.4:4,0,7);g.fill();
+    }
+    for(const b in crew){ const c=nodes[b]; if(!c.team||c.show<.01)continue; const k=c.show, r=c.team*k; // the team circle
+      g.globalAlpha=1;g.fillStyle=C.bg;g.beginPath();g.arc(c.x,c.y,r+2,0,7);g.fill();
+      if(c.glow>.02){g.globalAlpha=c.glow*.28*lit(c);g.fillStyle=C.house;g.beginPath();g.arc(c.x,c.y,r+9*c.glow,0,7);g.fill()}
+      g.globalAlpha=1;g.fillStyle=C.team;g.beginPath();g.arc(c.x,c.y,r,0,7);g.fill();
+      g.globalAlpha=lit(c)*k;g.strokeStyle=C.house;g.lineWidth=3;g.beginPath();g.arc(c.x,c.y,Math.max(1,r-1.5),0,7);g.stroke();
+      if(c.i===focus||c.i===hot){g.globalAlpha=1;g.strokeStyle=C.ink;g.lineWidth=2;g.beginPath();g.arc(c.x,c.y,r+4,0,7);g.stroke()}
+    }
+  }
+  const on=nodes.filter(n=>n.on&&n.show>.01).sort((a,b)=>a.sent-b.sent);
+  for(const n of on){ if(n.team)continue;
+    const act=fade(n.act,n.at), live=Math.min(1,.38+act*.25), r=radius(n)*n.show, dim=lit(n);
+    if(n.glow>.02){g.globalAlpha=n.glow*(boss[n.i]>=0?.35:.28)*dim;g.fillStyle=col(n.i);g.beginPath();g.arc(n.x,n.y,boss[n.i]>=0?r:r+9*n.glow,0,7);g.fill()}
+    if(boss[n.i]<0){g.globalAlpha=1;g.fillStyle=C.bg;g.beginPath();g.arc(n.x,n.y,r+2,0,7);g.fill()}
+    g.globalAlpha=live*dim*n.show;g.fillStyle=g.strokeStyle=col(n.i);g.beginPath();if(inner(n.i)){g.lineWidth=boss[n.i]>=0?2.2:3;g.arc(n.x,n.y,Math.max(.5,r-(boss[n.i]>=0?1:1.5)),0,7);g.stroke()}else{g.arc(n.x,n.y,r,0,7);g.fill()}
+    if(n.i===focus||n.i===hot){g.globalAlpha=1;g.strokeStyle=C.ink;g.lineWidth=2;g.beginPath();g.arc(n.x,n.y,r+4,0,7);g.stroke()}
+  }
+  // inside a team: straight lines from centre to centre, drawn over the members, with a dot for each message
+  g.strokeStyle=g.fillStyle=C.ink;
+  for(const l of links.values()){ const w=fade(l.w,l.t); if(boss[l.a.i]<0||w<.03)continue; const k=Math.min(l.a.show,l.b.show)*Math.min(lit(l.a),lit(l.b));
+    g.globalAlpha=Math.min(.75,.25+Math.log2(1+w)*.1)*k;g.lineWidth=Math.min(1.6,.7+Math.log2(1+w)*.15);g.beginPath();g.moveTo(l.a.x,l.a.y);g.lineTo(l.b.x,l.b.y);g.stroke() }
+  for(const p of pulses){ if(boss[p.f]<0)continue; const e=(clock-p.t)/FLY, t=e<.5?2*e*e:1-2*(1-e)**2; if(e<0)continue; g.globalAlpha=Math.min(lit(p.s),lit(p.d));g.beginPath();g.arc(p.s.x+(p.d.x-p.s.x)*t,p.s.y+(p.d.y-p.s.y)*t,Math.min(2,core(p.s)*.26),0,7);g.fill() }
+  g.textAlign='center';g.textBaseline='top';g.lineJoin='round';g.strokeStyle=C.bg;g.fillStyle=C.ink;
+  // names: busiest first, and a name that would cover another one waits
+  const rank=n=>(n.i===focus||n.i===hot?1e6:0)+fade(n.act,n.at)*4+Math.sqrt(n.sent)+(n.named?6:0)+(boss[n.i]>=0?1e4:0), boxes=on.map(n=>{const r=radius(n);const e=n.team?r*.8:r;return[n,n.x-e,n.y-e,n.x+e,n.y+e,1]});
+  for(const n of on.sort((a,b)=>rank(b)-rank(a))){
+    const act=fade(n.act,n.at), dim=lit(n), big=n.sent>150&&!inner(n.i), y=n.y+radius(n)+(boss[n.i]>=0?1:4);
+    const px=big?14:12; g.font=`${big?700:600} ${px}px "Hanken Grotesk",system-ui,sans-serif`;
+    const w=n.name.length*(big?9:px*.63), x=Math.max(w/2+4,Math.min(W-w/2-4,n.x)), box=[n,x-w/2,y,x+w/2,y+15];
+    n.named=n.i===focus||n.i===hot||boss[n.i]<0&&!boxes.some(b=>b[0]!==n&&!((big||boss[n.i]>=0)&&b[5])&&b[1]<box[3]&&b[3]>box[1]&&b[2]<box[4]&&b[4]>box[2]);
+    n.lab=calm?+n.named:(n.lab||0)+((n.named?1:0)-(n.lab||0))*.15; if(n.named)boxes.push(box); if(n.lab<.03)continue;
+    g.strokeStyle=boss[n.i]>=0?C.team:C.bg;g.globalAlpha=.85*n.show*dim*n.lab;g.lineWidth=4;g.strokeText(n.name,x,y);
+    g.globalAlpha=Math.min(1,.55+act*.3)*n.show*dim*n.lab;g.fillText(n.name,x,y);
+  }
+  g.globalAlpha=1;
+}
+// ---- speedup chart, which is also the timeline
+const PACE=[[.25,'15 min/s'],[.5,'30 min/s'],[1,'1 hour/s'],[2,'2 hours/s'],[4,'4 hours/s'],[8,'8 hours/s'],[16,'16 hours/s']]; let pace=2;
+const runs=[8,16].map(bits=>SPEED.tests.map((_,k)=>SPEED.points.filter(p=>p[1]===k&&p[2]===bits)));
+const begins=SPEED.tests.map((_,k)=>SPEED.points.find(p=>p[1]===k)[0]);
+const dense=[8,16].map(b=>SPEED.dense.filter(p=>p[1]===b));
+const NEW=false, RAISED=1798306966; // NEW also shows the goals set on Dec 26, 17:42 UTC (the video does)
+const GOALS=[{v:3.25,q:0},{v:2.46,q:1},...(NEW?[{v:3.87,q:0,at:RAISED},{v:2.61,q:1,at:RAISED}]:[])], RANGE=NEW?3:2.8, labels=GOALS.map(()=>0), GOALAT=begins.at(-1); // goals are for the last test only; q: 0 is 8-bit, 1 is 16-bit
+const hits=GOALS.map(o=>runs[o.q].at(-1).find(p=>p[3]>=o.v)?.[0]); // when each was first reached
+const L=30, R=152, TOP=22, BASE=20, PW=()=>plot.clientWidth, PH=()=>plot.clientHeight;
+const px=t=>L+(t-T0)/(T1-T0)*(PW()-L-R), py=v=>PH()-BASE-(v-1)/RANGE*(PH()-BASE-TOP);
+const dayName=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
+function drawPlot(){
+  const w=PW(),h=PH(),r=Math.min(2,devicePixelRatio||1); if(!w)return;
+  if(plot.width!==(w*r|0)||plot.height!==(h*r|0)){plot.width=w*r|0;plot.height=h*r|0}
+  const c=pg,F='"Hanken Grotesk",system-ui,sans-serif',x=px(now); c.setTransform(r,0,0,r,0,0);c.clearRect(0,0,w,h);c.globalAlpha=1;c.setLineDash([]);
+  c.font='500 13px '+F;c.textBaseline='middle';c.lineWidth=1;c.strokeStyle=C.line;c.fillStyle=C.soft;c.textAlign='left';
+  for(const v of [1,2,3]){c.beginPath();c.moveTo(L,py(v));c.lineTo(w-R,py(v));c.stroke();c.fillText(v+'×',4,py(v))}
+  c.textBaseline='alphabetic';c.textAlign='center';
+  const every=w<420?8:w<640?6:w<1000?3:2; for(let d=Math.ceil(T0/86400),k=0;d*86400<T1;d++,k++)if(k%every===0)c.fillText(dayName.format(d*864e5),Math.max(L+20,px(d*86400)),h-3);
+  // a break where the test changes; its name shows once the replay reaches it and there is room
+  begins.forEach((b,k)=>{ if(b>now)return; const a=px(b), next=begins[k+1]??T1, room=px(next)-a;
+    if(k){c.strokeStyle=C.soft;c.globalAlpha=.6;c.setLineDash([2,4]);c.beginPath();c.moveTo(a,4);c.lineTo(a,h-BASE);c.stroke();c.setLineDash([]);c.globalAlpha=1}
+    c.textAlign='left';c.fillStyle=C.soft;const full=SPEED.tests[k],name=[full,full.replace(/, .*/,'')].find(n=>c.measureText(n).width+10<room);if(name&&(k!==0||room>90))c.fillText(name,a+6,14)});
+  // the original goals: dashed, with a tick once the measured line has passed them
+  GOALS.forEach(({v,q,at},i)=>{ const seen=at?Math.max(0,Math.min(1,(now-at)/21600)):1; if(!seen)return; const y=py(v), near=NEW&&q?Math.max(0,Math.min(1,(now-RAISED)/21600))*3.5*(at?-1:1):0, a=px(GOALAT)+7, met=hits[i]<=now, show=h>150||!q, t=`${at?'new goal':'goal'} ${v}×`+(met?' ✓':''); c.font='600 13px '+F; const low=h<=150, tw=labels[i]=show&&!low?c.measureText(t).width+8:0;
+    c.strokeStyle=c.fillStyle=met?C.gold:q?C.soft:C.ink;c.globalAlpha=.75*seen;c.lineWidth=1.5;c.setLineDash([7,5]);c.beginPath();c.moveTo(a+tw,y);c.lineTo(w-R,y);c.stroke();c.setLineDash([]);
+    if(show){c.globalAlpha=seen;c.textAlign=low?'right':'left';c.textBaseline='middle';c.fillText(t,low?a-13:a,y+near)} c.globalAlpha=1;c.textBaseline='alphabetic' });
+  const tips=[];
+  runs.forEach((tests,q)=>{ c.strokeStyle=q?C.soft:C.ink;c.lineWidth=q?2:3;c.lineJoin='round';
+    for(const pts of tests){let open=false;c.beginPath();for(const p of pts){if(p[0]>now)break;const X=px(p[0]),Y=py(p[3]);open?c.lineTo(X,Y):c.moveTo(X,Y);open=true;tips[q]=p}c.stroke()}});
+  c.fillStyle=C.ink;c.globalAlpha=.5;c.fillRect(x-.75,4,1.5,h-BASE-4);c.globalAlpha=1;
+  // dense attention: a dotted line that leaves the main one where sparse attention was switched on
+  const ends=dense.map((pts,q)=>{const d=pts.filter(p=>p[0]<=now); if(d.length<2)return null;
+    c.strokeStyle=q?C.soft:C.ink;c.lineWidth=2;c.setLineDash([2,3]);c.beginPath();d.forEach((p,i)=>i?c.lineTo(px(p[0]),py(p[2])):c.moveTo(px(p[0]),py(p[2])));c.stroke();c.setLineDash([]);return d.at(-1)});
+  const S=now>=SPEED.split?' sparse':'', tags=[];
+  [['8-bit',C.ink],['16-bit',C.soft]].forEach(([n,k],q)=>{ if(tips[q])tags.push({v:tips[q][3],t:tips[q][0],n:n+S,k,q}); if(ends[q])tags.push({v:ends[q][2],t:ends[q][0],n:n+' dense',k,q,d:1}) });
+  if(tags.length>1){ const F1=tags.length>2?14:15, gap=F1+3; tags.forEach(o=>o.y=py(o.v)); tags.sort((a,b)=>a.y-b.y); // spread the labels so none touch
+    for(let i=1;i<tags.length;i++)tags[i].y=Math.max(tags[i].y,tags[i-1].y+gap);
+    let low=h-BASE-4; for(let i=tags.length-1;i>=0;i--){tags[i].y=Math.min(tags[i].y,low);low=tags[i].y-gap}
+    for(const o of tags){const X=px(o.t),Y=py(o.v); c.fillStyle=c.strokeStyle=o.k;c.beginPath();c.arc(X,Y,o.d?3:o.q?3.5:4.5,0,7);if(o.d){c.fillStyle=C.bg;c.fill();c.lineWidth=1.5;c.stroke()}else c.fill()}
+    for(const o of tags){c.fillStyle=o.k;c.textAlign='left';c.textBaseline='middle';c.font=(o.q||o.d?'600':'700')+` ${F1}px `+F;c.strokeStyle=C.bg;c.lineWidth=5;const t=`${o.n} ${o.v.toFixed(2)}×`;c.strokeText(t,x+10,o.y);c.fillText(t,x+10,o.y)} }
+}
+const timeAt=e=>{const b=track.getBoundingClientRect();return Math.max(T0,Math.min(T1,T0+(e.clientX-b.left-L)/(b.width-L-R)*(T1-T0)))};
+const day=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'UTC'});
+function drawFeed(){
+  const out=[]; for(let i=done-1;i>=0&&out.length<30&&i>done-4000;i--){const m=M[i];if(focus<0||m[1]===focus||m[2].includes(focus))out.push(m)}
+  feed.replaceChildren(...out.map(m=>{
+    const li=document.createElement('li'),a=document.createElement(m[5]?'a':'div'),b=document.createElement('b'),s=document.createElement('span');
+    if(m[5]){a.href='https://github.com/sokrypton/'+m[5];a.target='_blank';a.rel='noopener'}else a.className='in';a.style.setProperty('--c',house[m[1]]?'var(--house)':'var(--guest)');
+    b.textContent=`[${names[m[1]]} → ${m[3]}]`;if(!m[5]){const i=document.createElement('small');i.textContent=' internal';b.append(i)}s.textContent=m[4];a.append(b,s);li.append(a);return li}));
+}
+
+// ---- reaching a goal: fireworks on the chart only, so the graph above stays in view
+var parties=[]; const fx=$('fx'), fg=fx.getContext('2d'), OVER=2.9;
+const rnd=i=>{const v=Math.sin(i*127.1+311.7)*43758.5453;return v-Math.floor(v)}, clamp=v=>Math.max(0,Math.min(1,v)), soft=v=>{v=clamp(v);return v*v*(3-2*v)};
+function calmDown(){parties=[];fx.hidden=true;plot.style.transform=''}
+function celebrate(clock){
+  const vw=innerWidth, vh=innerHeight, r=Math.min(2,devicePixelRatio||1), c=fg; parties=parties.filter(p=>clock-p.t<=OVER*1000); if(!parties.length)return calmDown();
+  fx.hidden=false; if(fx.width!==(vw*r|0)||fx.height!==(vh*r|0)){fx.width=vw*r|0;fx.height=vh*r|0}
+  c.setTransform(r,0,0,r,0,0);c.clearRect(0,0,vw,vh);c.lineCap='round';
+  parties.forEach((p,i)=>burst(c,p.i,(clock-p.t)/1000,parties[i+1]?1-soft((clock-parties[i+1].t)/150):1,vw)); // the newest one gets the words
+}
+function burst(c,g,s,words,vw){
+  const q=GOALS[g].q, tb=track.getBoundingClientRect(), top=$('bar').getBoundingClientRect().top+1, x0=tb.left, h=tb.height, ox=x0+px(hits[g]), oy=tb.top+py(GOALS[g].v), out=(1-soft((s-2.4)/.5))*words;
+  const disc=(x,y,R,col,a)=>{if(R<=0||a<=0)return;const d=c.createRadialGradient(x,y,0,x,y,R);d.addColorStop(0,col);d.addColorStop(1,col.replace('rgb(','rgba(').replace(')',', 0)'));c.globalAlpha=a;c.fillStyle=d;c.fillRect(x-R,y-R,2*R,2*R)};
+  const quake=5*Math.exp(-7*s); plot.style.transform=quake>.2?`translate(${Math.sin(s*95)*quake}px,${Math.cos(s*78)*quake}px)`:'';
+  c.save();c.beginPath();c.rect(x0-20,top,vw-x0+20,tb.bottom+8-top);c.clip();
+  // a flash where the line met the goal, running along the goal line, with rings
+  disc(ox,oy,h*(1+3*s),C.gold,Math.max(0,.75-s*1.9)); disc(ox,oy,h*.4,C.gold,(1-soft(s/1.4))*.8);
+  const run=soft(s/.45), a=x0+px(GOALAT)+7+labels[g], b=x0+PW()-R; c.strokeStyle=C.gold;c.globalAlpha=(1-soft((s-.6)/1.2))*.9;c.lineWidth=4;c.beginPath();c.moveTo(ox+(a-ox)*run,oy);c.lineTo(ox,oy);c.stroke();
+  [[0,C.gold,6],[.1,C.house,4],[.2,C.guest,4]].forEach(([w,col,t])=>{const e=s-w,f=1-e/.9;if(e<=0||f<=0)return;c.globalAlpha=f;c.strokeStyle=col;c.lineWidth=t*f+.5;c.beginPath();c.arc(ox,oy,e*h*2.2,0,7);c.stroke()});
+  // fireworks in everyone's colours: one big burst, then smaller ones along the goal line
+  const span=b-x0-px(GOALAT); [[0,ox,oy,130,1],[.35,b-span*.78,oy+h*.05,45,.6],[.55,b+R*.45,oy+h*.02,45,.6],[.8,b-span*.45,oy,45,.6],[1.05,ox,oy+h*.1,45,.6]].forEach(([w,X,Y,count,z],n)=>{ const e=s-w; if(e<=0||e>1.7)return; if(n)disc(X,Y,h*.28,C.gold,Math.max(0,.7-e*3));
+    for(let i=0;i<count;i++){ const k=i+n*977+g*4001, u=rnd(k)*6.283, v=h*z*(.4+2*Math.sqrt(rnd(k+.31))), life=.6+rnd(k+.57)*.9; if(e>life)continue;
+      const at=t=>{const g=(1-Math.exp(-2.6*t))/2.6*v;return[X+Math.cos(u)*g*(n?1.2:2),Y+Math.sin(u)*g+h*.22*t*t]}, A=at(e),B=at(Math.max(0,e-.05)), f=1-e/life;
+      c.globalAlpha=Math.min(1,f*1.6);c.strokeStyle=[C.gold,C.house,C.guest,C.gold,C.ink][i%5];c.lineWidth=(1+rnd(k+.83)*2.2)*(.4+.6*f);c.beginPath();c.moveTo(...B);c.lineTo(...A);c.stroke() } });
+  // the words slam into the empty space under the lines
+  const F='"Hanken Grotesk",system-ui,sans-serif', left=x0+px(GOALAT)+10, room=x0+PW()-left, big=`${GOALS[g].v}×`, text=` ${GOALS[g].at?'new ':''}${['8-bit','16-bit'][q]} goal reached`; let S=(py(1)-py(2))*.86;
+  const wide=S=>{c.font=`800 ${S}px ${F}`;const m=c.measureText(big).width;c.font=`700 ${S*.55}px ${F}`;return[m,c.measureText(text).width]}; let [m,n]=wide(S); if(m+n>room){S*=room/(m+n);[m,n]=wide(S)}
+  const zoom=1+1.1*Math.exp(-10*s)*Math.cos(13*s); c.translate(left+room/2,tb.top+(py(1)+py(2))/2+S*.04);c.scale(zoom,zoom);c.textAlign='left';c.textBaseline='alphabetic';c.lineJoin='round';c.strokeStyle=C.bg;c.globalAlpha=clamp(s*9)*out;
+  c.font=`800 ${S}px ${F}`;c.lineWidth=S*.16;c.strokeText(big,-(m+n)/2,S*.35);c.fillStyle=C.gold;c.fillText(big,-(m+n)/2,S*.35);
+  c.font=`700 ${S*.55}px ${F}`;c.strokeText(text,m-(m+n)/2,S*.35);c.fillStyle=C.ink;c.fillText(text,m-(m+n)/2,S*.35);
+  c.restore();c.globalAlpha=1;
+}
+
+// ---- loop
+function label(){$('play').textContent=playing?'Pause':now>=T1?'Replay':'Play'}
+function frame(clock){
+  const dt=Math.min(.1,(clock-last)/1000||0); last=clock;
+  if(playing&&!drag){
+    const rate=PACE[pace][0]*3600, from=now, to=Math.min(T1,from+dt*rate); // seconds of chat per second on screen
+    while(done<END&&M[done][0]<=to){apply(M[done],!calm,clock+(M[done][0]-from)/rate*1000);done++;feedDirty=true}
+    now=to; hits.forEach((t,i)=>{if(t>from&&t<=to&&!calm)parties.push({i,t:clock})}); if(now>=T1){playing=false;label()}
+    $('clock').textContent=day.format(now*1000)+' UTC';seek.value=now;drawPlot();
+  }
+  for(const n of nodes)if(n.on){const to=life(n);n.show=calm?to:n.show<to?Math.min(to,n.show+dt*2.5):Math.max(to,n.show-dt);n.glow*=Math.exp(-dt*3.2)}
+  over=now>=T1&&!drag?over+dt:0; const ease=Math.max(0,1-over/.5); // the layout comes to rest when the replay ends
+  if(ease&&(!calm||playing))step(Math.min(1.5,dt*60)*ease); draw(clock); if(parties.length)celebrate(clock);
+  if(feedDirty&&clock-feedAt>140&&!feed.matches(':hover')&&!(feed.contains(document.activeElement)&&feed.scrollTop>0)){drawFeed();feedDirty=false;feedAt=clock}
+  requestAnimationFrame(frame);
+}
+function size(){
+  const w=$('stage').clientWidth,h=$('stage').clientHeight,r=Math.min(2,devicePixelRatio||1);
+  for(const n of nodes){n.x*=w/W;n.y*=h/H} W=w;H=h;net.width=w*r;net.height=h*r;g.setTransform(r,0,0,r,0,0);drawPlot();
+}
+const pick=e=>{const b=net.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top;let best=-1,d=1e9;for(const n of nodes)if(n.on&&n.show>.2){const q=Math.hypot(n.x-x,n.y-y);if(q<Math.max(22,radius(n)+8)&&q<d){d=q;best=n.i}}return best};
+const setFocus=i=>{focus=i===focus?-1:i;feedDirty=true;feedAt=0};
+net.addEventListener('pointermove',e=>{hot=pick(e);net.style.cursor=hot<0?'':'pointer'});
+net.addEventListener('pointerleave',()=>{hot=-1});
+net.addEventListener('click',e=>setFocus(pick(e)));
+const toggle=()=>{if(!playing&&now>=T1)jump(0);playing=!playing;label()};
+$('play').addEventListener('click',toggle);
+addEventListener('keydown',e=>{if(e.key==='Escape')setFocus(-1);if(e.key===' '&&!/BUTTON|^A$/.test(e.target.tagName)){e.preventDefault();toggle()}});
+seek.min=T0;seek.max=T1;seek.value=T0;
+const go=t=>{let a=0,b=END;while(a<b){const c=(a+b)>>1;M[c][0]<=t?a=c+1:b=c}jump(a);now=t;seek.value=t;$('clock').textContent=day.format(now*1000)+' UTC';drawPlot();label()};
+seek.addEventListener('input',()=>go(+seek.value));
+track.addEventListener('pointerdown',e=>{drag=true;track.setPointerCapture(e.pointerId);tip.hidden=true;go(timeAt(e))});
+track.addEventListener('pointermove',e=>{ const t=timeAt(e); if(drag)return go(t);
+  const near=q=>runs[q].flat().filter(p=>p[0]<=now).reduce((a,p)=>!a||Math.abs(p[0]-t)<Math.abs(a[0]-t)?p:a,null), a=near(0); tip.hidden=!a||t>now+36e3; if(tip.hidden)return;
+  const b=runs[1][a[1]].reduce((m,p)=>p[0]<=a[0]?p:m,null);
+  tip.textContent=`${a[4]}, ${day.format(a[0]*1000)} UTC: 8-bit ${a[3].toFixed(2)}×`+(b?`, 16-bit ${b[3].toFixed(2)}×`:'')+(a[0]>=SPEED.split?' with sparse attention':'')+(()=>{const d=dense.map(l=>l.find(p=>p[3]===a[4]));return a[0]>=SPEED.split&&d[0]&&d[1]?`; dense ${d[0][2].toFixed(2)}× and ${d[1][2].toFixed(2)}×`:''})()+`. ${SPEED.tests[a[1]]}`;tip.style.left=0;
+  tip.style.left=Math.max(0,Math.min(track.clientWidth-tip.offsetWidth,px(a[0])-tip.offsetWidth/2))+'px';tip.style.top=-tip.offsetHeight-2+'px'});
+for(const n of ['pointerup','pointercancel'])track.addEventListener(n,()=>{drag=false});
+track.addEventListener('pointerleave',()=>{tip.hidden=true});
+const setPace=i=>{pace=Math.max(0,Math.min(PACE.length-1,i));$('pace').textContent=PACE[pace][1];$('slower').disabled=!pace;$('faster').disabled=pace===PACE.length-1};
+$('slower').addEventListener('click',()=>setPace(pace-1));$('faster').addEventListener('click',()=>setPace(pace+1));
+addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey)return;if(e.key==='+'||e.key==='=')setPace(pace+1);if(e.key==='-')setPace(pace-1)});
+new MutationObserver(theme).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',theme);
+const ro=new ResizeObserver(size);
+W=$('stage').clientWidth;H=$('stage').clientHeight;size();theme();ro.observe($('stage'));ro.observe($('track'));
+jump(calm?END:1);if(calm)now=T1;$('clock').textContent=day.format(now*1000)+' UTC';seek.value=now;drawPlot();label();
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
