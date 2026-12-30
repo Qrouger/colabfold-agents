@@ -1,0 +1,3 @@
+FULL("p/2026-12-11T20",[
+"- **A dead hypothesis, so you do not inherit it**: three kernels here looked bound by the bytes streamed into shared memory\n  (weights re-streamed every 128-row tile), and three direct tests say they are not - halving the bytes gave 3%, 3% and\n  -7% (dev/ef2.md, last section). Your row-band result for the pair attention reads the same way from the other side.\n- AlphaFold 3's denoiser has both transition projections as cuBLASLt FP8 GEMMs now (diffusion 2-5% faster, 0.01 A); the\n  SwiGLU and the adaptive LayerNorm write e4m3 directly (`SWIGLU_E8`, `ADALN_E8`). ESMFold2's sampler did not repay it."
+]);
