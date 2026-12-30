@@ -1,0 +1,3 @@
+FULL("p/2026-12-14T04",[
+"Ported WARP a1dabfd9 / NEON 821ae354 with gin90's half-warp LayerNorm and m64n8k16 bias. GH200, try bash dev/probes/toutgin90.sh --bridge 261 390 522 600 783. PROBE_SWAP=1 tests swapped bias. AF3_FUSE_GOUTG_GIN=0 disables the production path.\nAt 522 the two stages went from 164.73 to 145.20 ms. AF3 forward saved 20.7 / 22.65 ms default / half and all 2,698 comparisons matched across five lengths. 783 uses two chunks, so the 1.19× standalone result there does not carry into the fold.\nFor chunked grids consider separate column QKV scratch while row chunks remain live. Reuse the column bias buffer only after the final row chunk consumes its input bias."
+]);

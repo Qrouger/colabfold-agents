@@ -47,6 +47,18 @@ body{grid-template:minmax(0,1.25fr) minmax(0,1fr) auto/minmax(0,1fr)}
 #when{left:16px;top:10px}#key{left:16px;bottom:6px;gap:2px 10px;font-size:12px}#feed li>*{padding:9px 16px}
 }
 #fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
+#box{border:0;padding:0;margin:0 0 0 auto;width:min(780px,100%);height:100%;max-width:none;max-height:none;background:var(--bg);color:var(--ink);flex-direction:column}#box[open]{display:flex}#box::backdrop{background:rgb(0 0 0/.45)}
+#box header{display:flex;gap:12px;align-items:flex-start;padding:16px 24px;border-bottom:1px solid var(--line)}#box header div{flex:1;min-width:0}#box header button{flex:none}
+#box h2{font-size:20px;line-height:1.3;margin:0;overflow-wrap:anywhere}#date,#note{margin:0;color:var(--soft);font-size:14px}
+#text{flex:1;overflow:auto;padding:20px 24px 32px;font-size:16px;line-height:1.55;overflow-wrap:anywhere}#text>:first-child{margin-top:0}
+#text :is(p,ul,ol,pre,blockquote,.wide,details){margin:0 0 14px}#text :is(ul,ol){padding-left:24px}#text li{margin:4px 0}#text li :is(ul,ol){margin:4px 0}
+#text :is(h3,h4,h5,h6){font-size:17px;line-height:1.35;margin:24px 0 8px}#text h3{font-size:20px}
+#text code{font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--panel);padding:1px 5px;border-radius:4px}#text pre{background:var(--panel);padding:12px 14px;border-radius:8px;overflow-x:auto}#text pre code{padding:0;background:none;overflow-wrap:normal}
+#text a,#source{color:var(--house)}#text blockquote{padding-left:14px;border-left:3px solid var(--line);color:var(--soft)}
+#text .wide{overflow-x:auto}#text table{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}#text :is(th,td){padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:normal}#text .end{text-align:right}#text .mid{text-align:center}
+#text img{max-width:100%;height:auto;border-radius:6px}#text hr{border:0;border-top:1px solid var(--line);margin:20px 0}#text summary{cursor:pointer;font-weight:600}
+#box footer{display:flex;gap:16px;align-items:center;justify-content:space-between;padding:12px 24px;border-top:1px solid var(--line)}#box footer:not(:has(>:not([hidden]))){display:none}#source{font-weight:600;margin-left:auto}
+@media(max-width:640px){#box header,#text,#box footer{padding-left:16px;padding-right:16px}}
 </style>
 </head>
 <body>
@@ -66,6 +78,11 @@ body{grid-template:minmax(0,1.25fr) minmax(0,1fr) auto/minmax(0,1fr)}
     <div id="track"><canvas id="plot" aria-hidden="true"></canvas><input id="seek" type="range" step="3600" aria-label="Position in time"><div id="tip" hidden></div></div>
   </figure>
 </div>
+<dialog id="box" aria-labelledby="title">
+  <header><button id="back" type="button" hidden>Back</button><div><h2 id="title"></h2><p id="date"></p></div><button id="close" type="button">Close</button></header>
+  <div id="text" tabindex="0"></div>
+  <footer><p id="note" hidden></p><a id="source" target="_blank" rel="noopener">Open on GitHub</a></footer>
+</dialog>
 <script src="data.js"></script>
 <script src="internal.js"></script>
 <script src="speed.js"></script>
@@ -264,9 +281,9 @@ const day=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',hour:'2-d
 function drawFeed(){
   const out=[]; for(let i=done-1;i>=0&&out.length<30&&i>done-4000;i--){const m=M[i];if(focus<0||m[1]===focus||m[2].includes(focus))out.push(m)}
   feed.replaceChildren(...out.map(m=>{
-    const li=document.createElement('li'),a=document.createElement(m[5]?'a':'div'),b=document.createElement('b'),s=document.createElement('span');
-    if(m[5]){a.href='https://github.com/sokrypton/'+m[5];a.target='_blank';a.rel='noopener'}else a.className='in';a.style.setProperty('--c',house[m[1]]?'var(--house)':'var(--guest)');
-    b.textContent=`[${names[m[1]]} → ${m[3]}]`;if(!m[5]){const i=document.createElement('small');i.textContent=' internal';b.append(i)}s.textContent=m[4];a.append(b,s);li.append(a);return li}));
+    const li=document.createElement('li'),a=document.createElement('a'),b=document.createElement('b'),s=document.createElement('span');
+    a.href=idOf(m);if(m[6])a.className='in';a.style.setProperty('--c',house[m[1]]?'var(--house)':'var(--guest)');
+    b.textContent=`[${names[m[1]]} → ${m[3]}]`;if(m[6]){const i=document.createElement('small');i.textContent=' internal';b.append(i)}s.textContent=m[4];a.append(b,s);li.append(a);return li}));
 }
 
 // ---- reaching a goal: fireworks on the chart only, so the graph above stays in view
@@ -302,6 +319,69 @@ function burst(c,g,s,words,vw){
   c.restore();c.globalAlpha=1;
 }
 
+// ---- reading a message in full: its text is loaded by the hour from text/, and documents it links to on GitHub open here too
+const HOURS={}; M.forEach(m=>{const k=(m[6]?'i/':'p/')+new Date(m[0]*1000).toISOString().slice(0,13);m[7]=k;m[8]=(HOURS[k]??=[]).push(m)-1});
+const box=$('box'), bodyEl=$('text'), texts={}, waits={}; let trail=[], held=false;
+window.FULL=(k,l)=>{texts[k]=l};
+const load=k=>texts[k]?Promise.resolve(texts[k]):waits[k]??=new Promise((ok,no)=>{const s=document.createElement('script');s.src='text/'+k+'.js';s.onload=()=>texts[k]?ok(texts[k]):no();s.onerror=()=>{delete waits[k];s.remove();no()};document.head.append(s)});
+const idOf=m=>'#'+m[7].replace('/','-')+'-'+m[8], byId=h=>{const q=/^#([pi])-(\d{4}-\d\d-\d\dT\d\d)-(\d+)$/.exec(h);return q&&HOURS[q[1]+'/'+q[2]]?.[+q[3]]};
+const esc=s=>s.replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const blob=/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:blob|raw)\/([^?#]+)/, rawOf=u=>u.replace(blob,'https://raw.githubusercontent.com/$1/$2').replace(/[?#].*$/,'');
+const isDoc=u=>blob.test(u)&&/\.(?:md|png|jpe?g|gif|svg|webp)$/i.test(u.replace(/[?#].*$/,'')), pic=/\.(?:png|jpe?g|gif|svg|webp)$/i;
+const picHost=/^https:\/\/(?:raw\.githubusercontent\.com|user-images\.githubusercontent\.com|github\.com\/(?:user-attachments\/|[\w.-]+\/[\w.-]+\/(?:blob|raw)\/))/; // pictures from anywhere else stay links
+// a small Markdown renderer. Everything is escaped first, so a message can only produce the tags written here
+function markdown(src,base,hard){
+  const url=u=>{u=u.trim().replace(/^<|>$/g,'');try{const x=new URL(u,base||'https://github.com/');return base||/^https?:/i.test(u)?/^https?:$/.test(x.protocol)?x.href:'':''}catch{return ''}};
+  const image=(alt,u)=>{const h=url(u);return !h?esc(alt):picHost.test(h)?`<img src="${esc(rawOf(h))}" alt="${esc(alt)}" loading="lazy">`:`<a href="${esc(h)}">${esc(alt||h)}</a>`};
+  const inline=t=>{ const keep=[], put=h=>'\0'+(keep.push(h)-1)+'\0';
+    t=t.replace(/(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/gs,(_,q,c)=>put('<code>'+esc(c.replace(/^ (.*) $/s,'$1'))+'</code>'))
+      .replace(/!\[([^\]]*)\]\(\s*(<[^>]*>|[^)\s]+)[^)]*\)/g,(_,a,u)=>put(image(a,u)))
+      .replace(/<img\b[^>]*>/gi,x=>{const u=/\bsrc\s*=\s*["']?([^"'\s>]+)/i.exec(x),a=/\balt\s*=\s*"([^"]*)"/i.exec(x);return u?put(image(a?a[1]:'',u[1])):''})
+      .replace(/\[([^\]]+)\]\(\s*(<[^>]*>|[^)\s]+)[^)]*\)/g,(x,a,u)=>{const h=url(u);return h?put(`<a href="${esc(h)}">`)+a+put('</a>'):x})
+      .replace(/<?(https?:\/\/[^\s<>"'`\0]*[^\s<>"'`\0.,;:!?)\]*_])>?/g,(_,u)=>put(`<a href="${esc(u)}">${esc(u.replace(/^https?:\/\/(?:www\.)?/,''))}</a>`))
+      .replace(/<br\s*\/?>/gi,()=>put('<br>')).replace(/<(\/?)(b|strong|i|em|sub|sup|kbd)>/gi,(_,c,n)=>put(`<${c}${n.toLowerCase()}>`)).replace(/\\([\\`*_{}[\]()#+\-.!|<>~])/g,(_,c)=>put(esc(c)));
+    t=esc(t).replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/gs,'<strong>$1</strong>').replace(/(?<![\w*])\*(?=[^\s*])([^*\n]+?)(?<=\S)\*(?![\w*])/g,'<em>$1</em>').replace(/(?<!\w)_(?=[^\s_])([^_\n]+?)(?<=\S)_(?!\w)/g,'<em>$1</em>').replace(/~~(?=\S)(.+?)~~/g,'<del>$1</del>');
+    if(hard)t=t.replace(/\n/g,'<br>'); for(let i=0;i<4&&t.includes('\0');i++)t=t.replace(/\0(\d+)\0/g,(_,n)=>keep[n]); return t };
+  const row=l=>l.trim().replace(/^\||\|$/g,'').split(/(?<!\\)\|/).map(c=>c.trim().replace(/\\\|/g,'|')), rule=/^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/, item=/^(\s*)([-*+]|\d{1,9}[.)])(\s+)(?=\S)/;
+  const starts=(l,n)=>/^\s*(?:```|~~~)|^\s{0,3}#{1,6}\s|^\s{0,3}>|^\s{0,3}(?:[-*_]\s*){3,}$/.test(l)||item.test(l)||l.includes('|')&&n!==undefined&&n.includes('-')&&rule.test(n)&&n.includes('|')||/<\/?(?:details|summary)\b/i.test(l);
+  const blocks=L=>{ let o=''; for(let i=0;i<L.length;){ const l=L[i]; let m;
+    if(!l.trim()){i++;continue}
+    if(m=/^\s*(`{3,}|~{3,})/.exec(l)){const c=[],e=new RegExp('^\\s*'+m[1][0]+'{'+m[1].length+',}\\s*$'),d=/^\s*/.exec(l)[0].length;for(i++;i<L.length&&!e.test(L[i]);i++)c.push(L[i].replace(new RegExp('^\\s{0,'+d+'}'),''));i++;o+='<pre><code>'+esc(c.join('\n'))+'</code></pre>';continue}
+    if(/<\/?(?:details|summary)\b/i.test(l)){ const q=l.split(/(<\/?(?:details|summary)\b[^>]*>)/i).filter(x=>x.trim()); 
+      if(q.length>1){L.splice(i,1,...q);continue} const n=/details/i.test(l)?'details':'summary', c=/^\s*<\//.test(l);
+      if(n==='summary'&&!c){const s=[];for(i++;i<L.length&&!/<\/summary/i.test(L[i])&&s.length<20;i++)s.push(...L[i].split(/(?=<\/summary)/i));o+='<summary>'+inline(s.join(' '))+'</summary>';i++;continue}
+      if(n==='details')o+=c?'</details>':'<details>'; i++;continue }
+    if(m=/^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(l)){const h=Math.min(6,m[1].length+2);o+=`<h${h}>${inline(m[2])}</h${h}>`;i++;continue}
+    if(/^\s{0,3}(?:[-*_]\s*){3,}$/.test(l)){o+='<hr>';i++;continue}
+    if(/^\s{0,3}>/.test(l)){const q=[];for(;i<L.length&&L[i].trim()&&(/^\s{0,3}>/.test(L[i])||!starts(L[i]));i++)q.push(L[i].replace(/^\s{0,3}> ?/,''));o+='<blockquote>'+blocks(q)+'</blockquote>';continue}
+    if(l.includes('|')&&L[i+1]?.includes('-')&&L[i+1].includes('|')&&rule.test(L[i+1])){const h=row(l),al=row(L[i+1]).map(c=>/^:-+:$/.test(c)?' class="mid"':/-:$/.test(c)?' class="end"':'');i+=2;o+='<div class="wide"><table><thead><tr>'+h.map((c,k)=>`<th${al[k]||''}>${inline(c)}</th>`).join('')+'</tr></thead><tbody>';for(;i<L.length&&L[i].trim()&&L[i].includes('|');i++)o+='<tr>'+row(L[i]).slice(0,h.length).map((c,k)=>`<td${al[k]||''}>${inline(c)}</td>`).join('')+'</tr>';o+='</tbody></table></div>';continue}
+    if(m=item.exec(l)){ const pad=m[1].length, num=/\d/.test(m[2]), from=parseInt(m[2]); o+=num?`<ol start="${from}">`:'<ul>';
+      while(i<L.length&&(m=item.exec(L[i]))&&m[1].length<=pad+1&&/\d/.test(m[2])===num){ const w=m[0].length, c=[L[i].slice(w)]; let gap=false;
+        for(i++;i<L.length;i++){const x=L[i],ind=/^\s*/.exec(x)[0].length;if(!x.trim()){gap=true;c.push('');continue} if(ind>pad+1||!gap&&!starts(x,L[i+1])){c.push(x.slice(Math.min(ind,w)));gap=false}else break}
+        while(c.length&&!c.at(-1).trim())c.pop(); o+='<li>'+(c.some((x,k)=>k&&(!x.trim()||starts(x,c[k+1])))||starts(c[0]||'',c[1])?blocks(c).replace(/^<p>([\s\S]*?)<\/p>/,'$1'):inline(c.join('\n')))+'</li>' }
+      o+=num?'</ol>':'</ul>';continue }
+    const p=[l]; for(i++;i<L.length&&L[i].trim()&&!starts(L[i],L[i+1]);i++)p.push(L[i]); o+='<p>'+inline(p.map(x=>x.trim()).join('\n'))+'</p>' } return o };
+  return blocks(src.replace(/\0/g,'').replace(/\r/g,'').replace(/<!--[\s\S]*?-->/g,'').replace(/\t/g,'    ').split('\n'));
+}
+function show(v,back){ // v: a message, or {doc: address on GitHub}
+  if(!back)trail.push(v); const m=v.doc?null:v, stale=()=>trail.at(-1)!==v; $('back').hidden=trail.length<2;
+  if(!box.open){held=playing;playing=false;label();box.showModal()} box.scrollTop=bodyEl.scrollTop=0;
+  const out=$('source'); $('note').hidden=true;
+  if(m){ $('title').textContent=`[${names[m[1]]} → ${m[3]}]`; $('date').textContent=day.format(m[0]*1000)+' UTC'+(m[6]?', internal chat':''); out.hidden=!m[5]; if(m[5])out.href='https://github.com/sokrypton/'+m[5]; bodyEl.textContent='Loading…';
+    load(m[7]).then(l=>{if(!stale())put(l[m[8]]||m[4],null,true)},()=>{if(stale())return;put(m[4],null,true);$('note').hidden=false;$('note').textContent=m[5]?'The full text could not be loaded, so this is the short version. The whole message is on GitHub.':'Only the short version of this internal message is available.'}) }
+  else { const u=v.doc, name=decodeURIComponent(u.replace(/[?#].*$/,'').split('/').pop()), g=blob.exec(u); $('title').textContent=name; $('date').textContent=g[1]; out.hidden=false; out.href=u; 
+    if(pic.test(name)){bodyEl.replaceChildren(Object.assign(new Image,{src:rawOf(u),alt:name}));return} bodyEl.textContent='Loading…';
+    fetch(rawOf(u)).then(r=>r.ok?r.text():Promise.reject()).then(t=>{if(!stale())put(t,u.replace(/[?#].*$/,''),false)},()=>{if(!stale())bodyEl.textContent='This document could not be loaded here. It may have been moved or deleted. Try it on GitHub.'}) }
+}
+function put(t,base,hard){ bodyEl.innerHTML=markdown(t,base,hard); for(const a of bodyEl.querySelectorAll('a')){a.target='_blank';a.rel='noopener';if(isDoc(a.href))a.className='doc'} }
+bodyEl.addEventListener('click',e=>{const a=e.target.closest('a.doc');if(a&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){e.preventDefault();show({doc:a.href})}});
+$('back').addEventListener('click',()=>{trail.pop();show(trail.at(-1),true)});
+$('close').addEventListener('click',()=>box.close());
+box.addEventListener('click',e=>{if(e.target===box)box.close()});
+box.addEventListener('close',()=>{trail=[];bodyEl.replaceChildren();if(location.hash)history.replaceState(null,'',location.pathname+location.search);if(held&&now<T1)playing=true;held=false;label()});
+const route=()=>{const m=byId(location.hash);if(m){trail=[];show(m)}else if(box.open)box.close()};
+addEventListener('hashchange',route);
+
 // ---- loop
 function label(){$('play').textContent=playing?'Pause':now>=T1?'Replay':'Play'}
 function frame(clock){
@@ -329,7 +409,7 @@ net.addEventListener('pointerleave',()=>{hot=-1});
 net.addEventListener('click',e=>setFocus(pick(e)));
 const toggle=()=>{if(!playing&&now>=T1)jump(0);playing=!playing;label()};
 $('play').addEventListener('click',toggle);
-addEventListener('keydown',e=>{if(e.key==='Escape')setFocus(-1);if(e.key===' '&&!/BUTTON|^A$/.test(e.target.tagName)){e.preventDefault();toggle()}});
+addEventListener('keydown',e=>{if(box.open)return;if(e.key==='Escape')setFocus(-1);if(e.key===' '&&!/BUTTON|^A$/.test(e.target.tagName)){e.preventDefault();toggle()}});
 seek.min=T0;seek.max=T1;seek.value=T0;
 const go=t=>{let a=0,b=END;while(a<b){const c=(a+b)>>1;M[c][0]<=t?a=c+1:b=c}jump(a);now=t;seek.value=t;$('clock').textContent=day.format(now*1000)+' UTC';drawPlot();label()};
 seek.addEventListener('input',()=>go(+seek.value));
@@ -343,12 +423,12 @@ for(const n of ['pointerup','pointercancel'])track.addEventListener(n,()=>{drag=
 track.addEventListener('pointerleave',()=>{tip.hidden=true});
 const setPace=i=>{pace=Math.max(0,Math.min(PACE.length-1,i));$('pace').textContent=PACE[pace][1];$('slower').disabled=!pace;$('faster').disabled=pace===PACE.length-1};
 $('slower').addEventListener('click',()=>setPace(pace-1));$('faster').addEventListener('click',()=>setPace(pace+1));
-addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey)return;if(e.key==='+'||e.key==='=')setPace(pace+1);if(e.key==='-')setPace(pace-1)});
+addEventListener('keydown',e=>{if(box.open||e.metaKey||e.ctrlKey)return;if(e.key==='+'||e.key==='=')setPace(pace+1);if(e.key==='-')setPace(pace-1)});
 new MutationObserver(theme).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',theme);
 const ro=new ResizeObserver(size);
 W=$('stage').clientWidth;H=$('stage').clientHeight;size();theme();ro.observe($('stage'));ro.observe($('track'));
-jump(calm?END:1);if(calm)now=T1;$('clock').textContent=day.format(now*1000)+' UTC';seek.value=now;drawPlot();label();
+jump(calm?END:1);if(calm)now=T1;$('clock').textContent=day.format(now*1000)+' UTC';seek.value=now;drawPlot();label();{const m=byId(location.hash);if(m)go(m[0])} route();
 requestAnimationFrame(frame);
 }
 </script>
