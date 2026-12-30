@@ -278,6 +278,7 @@ function drawPlot(){
 }
 const timeAt=e=>{const b=track.getBoundingClientRect();return Math.max(T0,Math.min(T1,T0+(e.clientX-b.left-L)/(b.width-L-R)*(T1-T0)))};
 const day=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'UTC'});
+let touched=-1e9; for(const n of ['pointermove','pointerdown','wheel','touchmove'])feed.addEventListener(n,()=>{touched=performance.now()},{passive:true}); // the list holds still while someone is aiming at it or has scrolled down
 function drawFeed(){
   const out=[]; for(let i=done-1;i>=0&&out.length<30&&i>done-4000;i--){const m=M[i];if(focus<0||m[1]===focus||m[2].includes(focus))out.push(m)}
   feed.replaceChildren(...out.map(m=>{
@@ -395,7 +396,7 @@ function frame(clock){
   for(const n of nodes)if(n.on){const to=life(n);n.show=calm?to:n.show<to?Math.min(to,n.show+dt*2.5):Math.max(to,n.show-dt);n.glow*=Math.exp(-dt*3.2)}
   over=now>=T1&&!drag?over+dt:0; const ease=Math.max(0,1-over/.5); // the layout comes to rest when the replay ends
   if(ease&&(!calm||playing))step(Math.min(1.5,dt*60)*ease); draw(clock); if(parties.length)celebrate(clock);
-  if(feedDirty&&clock-feedAt>140&&!feed.matches(':hover')&&!(feed.contains(document.activeElement)&&feed.scrollTop>0)){drawFeed();feedDirty=false;feedAt=clock}
+  if(feedDirty&&clock-feedAt>140&&performance.now()-touched>1200&&!(feed.scrollTop>0&&(feed.matches(':hover')||feed.contains(document.activeElement)))){drawFeed();feedDirty=false;feedAt=clock}
   requestAnimationFrame(frame);
 }
 function size(){
